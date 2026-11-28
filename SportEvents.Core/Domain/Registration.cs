@@ -5,16 +5,16 @@ namespace SportEvents.Core.Domain;
 /// </summary>
 public sealed class Registration
 {
-    private readonly List<RegistrationItem> _items = new();
+    private readonly List<RegistrationItem> _items = [];
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Registration"/> class.
-    /// Ініціалізує новий екземпляр заявки на реєстрацію з перевіркою інваріантів.
+    /// Ініціалізує нову заявку у початковому стані <see cref="RegistrationStatus.New"/>.
     /// </summary>
     /// <param name="id">Унікальний ідентифікатор заявки.</param>
-    /// <param name="participantId">Ідентифікатор зареєстрованого учасника.</param>
+    /// <param name="participantId">Ідентифікатор учасника змагань.</param>
     /// <param name="createdAt">Дата створення заявки.</param>
-    /// <exception cref="ArgumentOutOfRangeException">Ідентифікатор заявки або учасника менший або дорівнює нулю.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Ідентифікатор заявки або учасника менший чи дорівнює нулю.</exception>
     public Registration(int id, int participantId, DateOnly createdAt)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(id);
@@ -27,39 +27,45 @@ public sealed class Registration
     }
 
     /// <summary>
-    /// Gets отримує унікальний ідентифікатор заявки.
+    /// Gets унікальний ідентифікатор заявки.
     /// </summary>
     public int Id { get; }
 
     /// <summary>
-    /// Gets отримує ідентифікатор учасника, якому належить заявка.
+    /// Gets ідентифікатор учасника, якому належить заявка.
     /// </summary>
     public int ParticipantId { get; }
 
     /// <summary>
-    /// Gets отримує дату оформлення заявки.
+    /// Gets дату оформлення заявки.
     /// </summary>
     public DateOnly CreatedAt { get; }
 
     /// <summary>
-    /// Gets отримує поточний стан заявки в життєвому циклі змагань.
+    /// Gets поточний стан заявки в життєвому циклі змагань.
     /// </summary>
     public RegistrationStatus Status { get; private set; }
 
     /// <summary>
-    /// Gets отримує перелік позицій заявки лише для читання.
+    /// Gets зафіксований результат фінішу учасника або null, якщо фініш ще не зафіксовано.
+    /// </summary>
+    public RaceResult? Result { get; private set; }
+
+    /// <summary>
+    /// Gets перелік позицій заявки лише для читання.
     /// </summary>
     public IReadOnlyList<RegistrationItem> Items => _items;
 
     /// <summary>
-    /// Додає нову позицію до заявки, якщо вона перебуває у стані <see cref="RegistrationStatus.New"/>.
+    /// Додає позицію дисципліни або послуги до нової заявки.
     /// </summary>
-    /// <param name="item">Незмінна позиція заявки.</param>
-    /// <exception cref="ArgumentNullException">Передано null замість позиції.</exception>
-    /// <exception cref="InvalidOperationException">Заявка вже підтверджена, завершена або скасована.</exception>
+    /// <param name="item">Позиція заявки.</param>
+    /// <exception cref="ArgumentNullException">Позиція дорівнює null.</exception>
+    /// <exception cref="InvalidOperationException">Заявка не перебуває у стані New.</exception>
     public void AddItem(RegistrationItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
+
         if (Status != RegistrationStatus.New)
         {
             throw new InvalidOperationException("Позиції дозволено додавати лише до нової заявки.");
@@ -88,21 +94,7 @@ public sealed class Registration
     }
 
     /// <summary>
-    /// Скасовує нову заявку, переводячи її у стан <see cref="RegistrationStatus.Cancelled"/>.
-    /// </summary>
-    /// <exception cref="InvalidOperationException">Стан заявки не дорівнює New.</exception>
-    public void Cancel()
-    {
-        if (Status != RegistrationStatus.New)
-        {
-            throw new InvalidOperationException($"Перехід зі стану {Status} у Cancelled заборонено.");
-        }
-
-        Status = RegistrationStatus.Cancelled;
-    }
-
-    /// <summary>
-    /// Фіксує завершення участі у змаганнях переведенням у стан <see cref="RegistrationStatus.Finished"/>.
+    /// Переводить підтверджену заявку у стан <see cref="RegistrationStatus.Finished"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">Заявка не перебуває у стані Confirmed.</exception>
     public void Finish()
@@ -113,6 +105,39 @@ public sealed class Registration
         }
 
         Status = RegistrationStatus.Finished;
+    }
+
+    /// <summary>
+    /// Фіксує офіційний результат фінішу та переводить підтверджену заявку у стан <see cref="RegistrationStatus.Finished"/>.
+    /// </summary>
+    /// <param name="result">Об'єкт результату забігу.</param>
+    /// <exception cref="ArgumentNullException">Результат дорівнює null.</exception>
+    /// <exception cref="InvalidOperationException">Заявка не перебуває у стані Confirmed.</exception>
+    public void Finish(RaceResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+
+        if (Status != RegistrationStatus.Confirmed)
+        {
+            throw new InvalidOperationException($"Перехід зі стану {Status} у Finished заборонено.");
+        }
+
+        Result = result;
+        Status = RegistrationStatus.Finished;
+    }
+
+    /// <summary>
+    /// Скасовує заявку у стані <see cref="RegistrationStatus.New"/> або <see cref="RegistrationStatus.Confirmed"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Заявка вже закрита або скасована.</exception>
+    public void Cancel()
+    {
+        if (Status is not (RegistrationStatus.New or RegistrationStatus.Confirmed))
+        {
+            throw new InvalidOperationException($"Перехід зі стану {Status} у Cancelled заборонено.");
+        }
+
+        Status = RegistrationStatus.Cancelled;
     }
 
     /// <summary>
@@ -130,9 +155,9 @@ public sealed class Registration
     }
 
     /// <summary>
-    /// Обчислює базову суму всіх позицій заявки без урахування знижок політики.
+    /// Обчислює загальну суму всіх позицій заявки без урахування знижок.
     /// </summary>
-    /// <returns>Сума вартості позицій у гривнях.</returns>
+    /// <returns>Сума вартостей усіх позицій у гривнях.</returns>
     public decimal Subtotal()
     {
         decimal sum = 0m;
