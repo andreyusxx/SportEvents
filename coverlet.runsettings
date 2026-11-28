@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat code coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <Include>[SportEvents.Core]*</Include>
+          <Exclude>[SportEvents.App]*,[SportEvents.Tests]*,[SportEvents.Legacy]*</Exclude>
+          <ExcludeByFile>**/Infrastructure/ConsoleNotifier.cs,**/Infrastructure/SimpleFileLoggerProvider.cs,**/Infrastructure/SampleDataSeeder.cs,**/Reporting/RegistrationCsvReport.cs</ExcludeByFile>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>
