@@ -26,6 +26,12 @@ public sealed class FileRegistrationRepository : IRegistrationRepository
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         _filePath = filePath;
+
+        string? directory = Path.GetDirectoryName(_filePath);
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
     }
 
     /// <inheritdoc />
@@ -59,6 +65,14 @@ public sealed class FileRegistrationRepository : IRegistrationRepository
     /// <inheritdoc />
     public IReadOnlyList<Registration> GetAll()
         => new List<Registration>(_cache.Values);
+
+    /// <summary>
+    /// Примусово зберігає поточний стан усіх заявок із пам'яті на диск.
+    /// </summary>
+    public void Save()
+    {
+        PersistAllWithRetry();
+    }
 
     private void PersistAllWithRetry()
     {

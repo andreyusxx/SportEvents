@@ -7,33 +7,49 @@ using SportEvents.Core.Errors;
 namespace SportEvents.Core.Services;
 
 /// <summary>
-/// Виконує прикладні сценарії оформлення заявок та розрахунку реєстраційних внесків.
+/// Прикладний сервіс для оформлення заявок, розрахунку вартості, зміни станів і фіксації результатів.
 /// </summary>
 public sealed class RegistrationService
 {
-    private static readonly Action<ILogger, int, int, Exception?> _logStartingPlace =
-        LoggerMessage.Define<int, int>(
-            LogLevel.Debug,
-            new EventId(1001, nameof(Place)),
-            "Початок розрахунку та оформлення заявки {RegistrationId} учасника {ParticipantId}");
+    private const decimal VolumeDiscountThreshold = 2000.00m;
+    private const decimal VolumeDiscountRate = 0.10m;
+    private const decimal MaxVolumeDiscount = 600.00m;
 
-    private static readonly Action<ILogger, int, decimal, Exception?> _logPlacedSuccess =
+    private static readonly Action<ILogger, int, int, Exception?> LogStartingPlace =
+        LoggerMessage.Define<int, int>(
+            LogLevel.Information,
+            new EventId(1001, "UC-02:Place"),
+            "Початок оформлення заявки #{RegistrationId} для учасника #{ParticipantId}");
+
+    private static readonly Action<ILogger, int, decimal, Exception?> LogPlacedSuccess =
         LoggerMessage.Define<int, decimal>(
             LogLevel.Information,
-            new EventId(1002, nameof(Place)),
-            "Заявку {RegistrationId} успішно зареєстровано на суму {Amount}");
+            new EventId(1002, "UC-02:Place"),
+            "Заявку #{RegistrationId} оформлено, сума до сплати: {Amount:F2} грн");
 
-    private static readonly Action<ILogger, int, RegistrationStatus, Exception?> _logCancelRejected =
-        LoggerMessage.Define<int, RegistrationStatus>(
+    private static readonly Action<ILogger, int, string, Exception?> LogOperationRejected =
+        LoggerMessage.Define<int, string>(
             LogLevel.Warning,
-            new EventId(1003, nameof(Cancel)),
-            "Відхилено скасування заявки {RegistrationId} у неприпустимому стані {Status}");
+            new EventId(1003, "UC-03:Transition"),
+            "Операцію для заявки #{RegistrationId} відхилено за правилом {Rule}");
 
-    private static readonly Action<ILogger, int, Exception?> _logStorageFailure =
+    private static readonly Action<ILogger, int, Exception?> LogStorageFailure =
         LoggerMessage.Define<int>(
             LogLevel.Error,
-            new EventId(1004, nameof(Place)),
-            "Критичний збій збереження заявки {RegistrationId} у сховище");
+            new EventId(1004, "Storage"),
+            "Критичний збій збереження даних для заявки #{RegistrationId}");
+
+    private static readonly Action<ILogger, int, string, Exception?> LogStatusChanged =
+        LoggerMessage.Define<int, string>(
+            LogLevel.Information,
+            new EventId(1005, "UC-03:Transition"),
+            "Заявку #{RegistrationId} успішно переведено у стан {Status}");
+
+    private static readonly Action<ILogger, int, string, Exception?> LogResultRecorded =
+        LoggerMessage.Define<int, string>(
+            LogLevel.Information,
+            new EventId(1006, "UC-04:RecordResult"),
+            "Зафіксовано офіційний результат заявки #{RegistrationId}: {OfficialTime}");
 
     private readonly IRegistrationRepository _repository;
     private readonly IPricingPolicy _pricing;
@@ -42,111 +58,156 @@ public sealed class RegistrationService
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RegistrationService"/> class.
-    /// Ініціалізує новий екземпляр сервісу заявок із впровадженням залежностей та логера.
     /// </summary>
     /// <param name="repository">Сховище заявок.</param>
     /// <param name="pricing">Політика розрахунку вартості позицій.</param>
-    /// <param name="notifier">Сервіс сповіщення учасників.</param>
-    /// <param name="logger">Структурований журнал подій сервісу.</param>
-    /// <exception cref="ArgumentNullException">Одна із залежностей дорівнює null.</exception>
+    /// <param name="notifier">Канал сповіщення учасників.</param>
+    public RegistrationService(
+        IRegistrationRepository repository,
+        IPricingPolicy pricing,
+        INotifier notifier)
+        : this(repository, pricing, notifier, NullLogger<RegistrationService>.Instance)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RegistrationService"/> class.
+    /// </summary>
+    /// <param name="repository">Сховище заявок.</param>
+    /// <param name="pricing">Політика розрахунку вартості позицій.</param>
+    /// <param name="notifier">Канал сповіщення учасників.</param>
+    /// <param name="logger">Екземпляр структурованого журналу.</param>
     public RegistrationService(
         IRegistrationRepository repository,
         IPricingPolicy pricing,
         INotifier notifier,
-        ILogger<RegistrationService>? logger = null)
+        ILogger<RegistrationService> logger)
     {
-        _repository = repository ?? throw new ArgumentNullException(nameof(repository));
-        _pricing = pricing ?? throw new ArgumentNullException(nameof(pricing));
-        _notifier = notifier ?? throw new ArgumentNullException(nameof(notifier));
-        _logger = logger ?? NullLogger<RegistrationService>.Instance;
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(pricing);
+        ArgumentNullException.ThrowIfNull(notifier);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        _repository = repository;
+        _pricing = pricing;
+        _notifier = notifier;
+        _logger = logger;
     }
 
     /// <summary>
-    /// Реєструє нову заявку у сховищі, обчислює внесок і надсилає сповіщення.
+    /// Обчислює підсумкову суму заявки з урахуванням тарифної політики та обсягової знижки.
     /// </summary>
-    /// <param name="registration">Заявка учасника на змагання.</param>
-    /// <returns>Підсумкова сума внеску у гривнях.</returns>
-    /// <exception cref="ArgumentNullException">Заявка дорівнює null.</exception>
-    /// <exception cref="InvalidOperationException">У заявці відсутні обрані дисципліни.</exception>
+    /// <param name="registration">Заявка для розрахунку.</param>
+    /// <returns>Фінальна сума у гривнях, округлена до копійок.</returns>
+    public decimal TotalOf(Registration registration)
+    {
+        ArgumentNullException.ThrowIfNull(registration);
+
+        decimal subtotal = 0m;
+        foreach (RegistrationItem item in registration.Items)
+        {
+            subtotal += _pricing.PriceOf(item);
+        }
+
+        if (subtotal > VolumeDiscountThreshold)
+        {
+            decimal discount = Math.Min(subtotal * VolumeDiscountRate, MaxVolumeDiscount);
+            subtotal -= discount;
+        }
+
+        return Math.Round(subtotal, 2, MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>
+    /// Оформлює нову заявку, зберігає її у сховищі та надсилає сповіщення.
+    /// </summary>
+    /// <param name="registration">Заявка для оформлення.</param>
+    /// <returns>Підсумкова сума до сплати.</returns>
     public decimal Place(Registration registration)
     {
         ArgumentNullException.ThrowIfNull(registration);
 
-        string correlationId = Guid.NewGuid().ToString("N")[..12];
-        using IDisposable? scope = _logger.BeginScope(
-            new Dictionary<string, object>(StringComparer.Ordinal)
-            {
-                ["CorrelationId"] = correlationId,
-                ["RegistrationId"] = registration.Id,
-            });
-
-        _logStartingPlace(_logger, registration.Id, registration.ParticipantId, null);
-
         if (registration.Items.Count == 0)
         {
-            throw new InvalidOperationException("Неможливо оформити порожню заявку без позицій.");
+            LogOperationRejected(_logger, registration.Id, "registration.not_empty", null);
+            throw new DomainRuleException(
+                "registration.not_empty",
+                "Неможливо оформити заявку без жодної позиції.");
         }
+
+        LogStartingPlace(_logger, registration.Id, registration.ParticipantId, null);
 
         decimal total = TotalOf(registration);
         try
         {
             _repository.Add(registration);
         }
-        catch (StorageException ex)
+        catch (Exception ex) when (ex is IOException or StorageException)
         {
-            _logStorageFailure(_logger, registration.Id, ex);
+            LogStorageFailure(_logger, registration.Id, ex);
             throw;
         }
 
         _notifier.Notify(registration, total);
-        _logPlacedSuccess(_logger, registration.Id, total, null);
+        LogPlacedSuccess(_logger, registration.Id, total, null);
         return total;
     }
 
     /// <summary>
-    /// Скасовує заявку за її ідентифікатором із перевіркою доменних правил.
+    /// Підтверджує нову заявку та переводить її у стан <see cref="RegistrationStatus.Confirmed"/>.
     /// </summary>
-    /// <param name="registrationId">Унікальний ідентифікатор заявки.</param>
-    /// <exception cref="DomainRuleException">Заявку не знайдено або її стан не дозволяє скасування.</exception>
+    /// <param name="registrationId">Ідентифікатор заявки.</param>
+    public void Confirm(int registrationId)
+    {
+        Registration registration = GetRequiredRegistration(registrationId, "registration.confirmable");
+        if (registration.Status != RegistrationStatus.New || registration.Items.Count == 0)
+        {
+            LogOperationRejected(_logger, registrationId, "registration.confirmable", null);
+            throw new DomainRuleException(
+                "registration.confirmable",
+                $"Підтвердження заявки #{registrationId} у стані {registration.Status} заборонено.");
+        }
+
+        registration.Confirm();
+        LogStatusChanged(_logger, registrationId, nameof(RegistrationStatus.Confirmed), null);
+    }
+
+    /// <summary>
+    /// Скасовує нову заявку, якщо її поточний стан дозволяє скасування.
+    /// </summary>
+    /// <param name="registrationId">Ідентифікатор заявки.</param>
     public void Cancel(int registrationId)
     {
-        using IDisposable? scope = _logger.BeginScope(
-            new Dictionary<string, object>(StringComparer.Ordinal)
-            {
-                ["RegistrationId"] = registrationId,
-            });
-
-        Registration registration = _repository.GetById(registrationId)
-            ?? throw new DomainRuleException(
-                "registration.exists",
-                $"Заявку з ідентифікатором {registrationId} не знайдено.");
-
+        Registration registration = GetRequiredRegistration(registrationId, "registration.cancellable");
         if (registration.Status != RegistrationStatus.New)
         {
-            _logCancelRejected(_logger, registrationId, registration.Status, null);
+            LogOperationRejected(_logger, registrationId, "registration.cancellable", null);
             throw new DomainRuleException(
                 "registration.cancellable",
-                $"Заявку #{registrationId} у стані {registration.Status} неможливо скасувати.");
+                $"Скасування заявки #{registrationId} у стані {registration.Status} заборонено.");
         }
 
         registration.Cancel();
+        LogStatusChanged(_logger, registrationId, nameof(RegistrationStatus.Cancelled), null);
     }
 
     /// <summary>
-    /// Обчислює підсумкову суму заявки згідно з поточною політикою ціноутворення.
+    /// Дискваліфікує підтверджену заявку учасника.
     /// </summary>
-    /// <param name="registration">Заявка учасника.</param>
-    /// <returns>Підсумкова вартість у гривнях.</returns>
-    public decimal TotalOf(Registration registration)
+    /// <param name="registrationId">Ідентифікатор заявки.</param>
+    public void Disqualify(int registrationId)
     {
-        ArgumentNullException.ThrowIfNull(registration);
-        decimal total = 0m;
-        foreach (RegistrationItem item in registration.Items)
+        Registration registration = GetRequiredRegistration(registrationId, "registration.disqualifiable");
+        if (registration.Status != RegistrationStatus.Confirmed)
         {
-            total += _pricing.PriceOf(item);
+            LogOperationRejected(_logger, registrationId, "registration.disqualifiable", null);
+            throw new DomainRuleException(
+                "registration.disqualifiable",
+                $"Дискваліфікація заявки #{registrationId} у стані {registration.Status} заборонена.");
         }
 
-        return total;
+        registration.Disqualify();
+        LogStatusChanged(_logger, registrationId, nameof(RegistrationStatus.Disqualified), null);
     }
 
     /// <summary>
@@ -154,19 +215,14 @@ public sealed class RegistrationService
     /// </summary>
     /// <param name="registrationId">Ідентифікатор заявки.</param>
     /// <param name="result">Офіційний результат проходження дистанції.</param>
-    /// <exception cref="ArgumentNullException">Результат дорівнює null.</exception>
-    /// <exception cref="DomainRuleException">Заявку не знайдено або вона не перебуває у стані Confirmed.</exception>
     public void RecordResult(int registrationId, RaceResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
 
-        Registration registration = _repository.GetById(registrationId)
-            ?? throw new DomainRuleException(
-                "registration.exists",
-                $"Заявку з ідентифікатором {registrationId} не знайдено.");
-
+        Registration registration = GetRequiredRegistration(registrationId, "registration.finishable");
         if (registration.Status != RegistrationStatus.Confirmed)
         {
+            LogOperationRejected(_logger, registrationId, "registration.finishable", null);
             throw new DomainRuleException(
                 "registration.finishable",
                 $"Внесення результату заборонено для заявки #{registrationId} у стані {registration.Status}.");
@@ -174,5 +230,20 @@ public sealed class RegistrationService
 
         registration.Finish(result);
         _notifier.Notify(registration, TotalOf(registration));
+        LogResultRecorded(_logger, registrationId, result.FormatOfficialDuration(), null);
+    }
+
+    private Registration GetRequiredRegistration(int registrationId, string ruleCode)
+    {
+        Registration? registration = _repository.GetById(registrationId);
+        if (registration is null)
+        {
+            LogOperationRejected(_logger, registrationId, ruleCode, null);
+            throw new DomainRuleException(
+                "registration.exists",
+                $"Заявку з ідентифікатором {registrationId} не знайдено.");
+        }
+
+        return registration;
     }
 }
