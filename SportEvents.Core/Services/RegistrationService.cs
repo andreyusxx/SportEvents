@@ -148,4 +148,31 @@ public sealed class RegistrationService
 
         return total;
     }
+
+    /// <summary>
+    /// Фіксує фінішний результат учасника для підтвердженої заявки та переводить її у стан Finished.
+    /// </summary>
+    /// <param name="registrationId">Ідентифікатор заявки.</param>
+    /// <param name="result">Офіційний результат проходження дистанції.</param>
+    /// <exception cref="ArgumentNullException">Результат дорівнює null.</exception>
+    /// <exception cref="DomainRuleException">Заявку не знайдено або вона не перебуває у стані Confirmed.</exception>
+    public void RecordResult(int registrationId, RaceResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+
+        Registration registration = _repository.GetById(registrationId)
+            ?? throw new DomainRuleException(
+                "registration.exists",
+                $"Заявку з ідентифікатором {registrationId} не знайдено.");
+
+        if (registration.Status != RegistrationStatus.Confirmed)
+        {
+            throw new DomainRuleException(
+                "registration.finishable",
+                $"Внесення результату заборонено для заявки #{registrationId} у стані {registration.Status}.");
+        }
+
+        registration.Finish(result);
+        _notifier.Notify(registration, TotalOf(registration));
+    }
 }
