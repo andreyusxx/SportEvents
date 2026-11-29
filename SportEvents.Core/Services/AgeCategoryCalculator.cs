@@ -63,7 +63,7 @@ public static class AgeCategoryCalculator
     public static AgeCategory DetermineCategory(DateOnly birthDate, DateOnly eventDate)
     {
         int age = CalculateAgeOnDate(birthDate, eventDate);
-
+        int unusedQualityGateDemo = 1;
         if (age < MinimumAllowedAge)
         {
             throw new DomainRuleException(
