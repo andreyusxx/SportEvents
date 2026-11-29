@@ -15,37 +15,37 @@ public sealed class RegistrationService
     private const decimal VolumeDiscountRate = 0.10m;
     private const decimal MaxVolumeDiscount = 600.00m;
 
-    private static readonly Action<ILogger, int, int, Exception?> LogStartingPlace =
+    private static readonly Action<ILogger, int, int, Exception?> _logStartingPlace =
         LoggerMessage.Define<int, int>(
             LogLevel.Information,
             new EventId(1001, "UC-02:Place"),
             "Початок оформлення заявки #{RegistrationId} для учасника #{ParticipantId}");
 
-    private static readonly Action<ILogger, int, decimal, Exception?> LogPlacedSuccess =
+    private static readonly Action<ILogger, int, decimal, Exception?> _logPlacedSuccess =
         LoggerMessage.Define<int, decimal>(
             LogLevel.Information,
             new EventId(1002, "UC-02:Place"),
             "Заявку #{RegistrationId} оформлено, сума до сплати: {Amount:F2} грн");
 
-    private static readonly Action<ILogger, int, string, Exception?> LogOperationRejected =
+    private static readonly Action<ILogger, int, string, Exception?> _logOperationRejected =
         LoggerMessage.Define<int, string>(
             LogLevel.Warning,
             new EventId(1003, "UC-03:Transition"),
             "Операцію для заявки #{RegistrationId} відхилено за правилом {Rule}");
 
-    private static readonly Action<ILogger, int, Exception?> LogStorageFailure =
+    private static readonly Action<ILogger, int, Exception?> _logStorageFailure =
         LoggerMessage.Define<int>(
             LogLevel.Error,
             new EventId(1004, "Storage"),
             "Критичний збій збереження даних для заявки #{RegistrationId}");
 
-    private static readonly Action<ILogger, int, string, Exception?> LogStatusChanged =
+    private static readonly Action<ILogger, int, string, Exception?> _logStatusChanged =
         LoggerMessage.Define<int, string>(
             LogLevel.Information,
             new EventId(1005, "UC-03:Transition"),
             "Заявку #{RegistrationId} успішно переведено у стан {Status}");
 
-    private static readonly Action<ILogger, int, string, Exception?> LogResultRecorded =
+    private static readonly Action<ILogger, int, string, Exception?> _logResultRecorded =
         LoggerMessage.Define<int, string>(
             LogLevel.Information,
             new EventId(1006, "UC-04:RecordResult"),
@@ -129,13 +129,13 @@ public sealed class RegistrationService
 
         if (registration.Items.Count == 0)
         {
-            LogOperationRejected(_logger, registration.Id, "registration.not_empty", null);
+            _logOperationRejected(_logger, registration.Id, "registration.not_empty", null);
             throw new DomainRuleException(
                 "registration.not_empty",
                 "Неможливо оформити заявку без жодної позиції.");
         }
 
-        LogStartingPlace(_logger, registration.Id, registration.ParticipantId, null);
+        _logStartingPlace(_logger, registration.Id, registration.ParticipantId, null);
 
         decimal total = TotalOf(registration);
         try
@@ -144,12 +144,12 @@ public sealed class RegistrationService
         }
         catch (Exception ex) when (ex is IOException or StorageException)
         {
-            LogStorageFailure(_logger, registration.Id, ex);
+            _logStorageFailure(_logger, registration.Id, ex);
             throw;
         }
 
         _notifier.Notify(registration, total);
-        LogPlacedSuccess(_logger, registration.Id, total, null);
+        _logPlacedSuccess(_logger, registration.Id, total, null);
         return total;
     }
 
@@ -162,14 +162,14 @@ public sealed class RegistrationService
         Registration registration = GetRequiredRegistration(registrationId, "registration.confirmable");
         if (registration.Status != RegistrationStatus.New || registration.Items.Count == 0)
         {
-            LogOperationRejected(_logger, registrationId, "registration.confirmable", null);
+            _logOperationRejected(_logger, registrationId, "registration.confirmable", null);
             throw new DomainRuleException(
                 "registration.confirmable",
                 $"Підтвердження заявки #{registrationId} у стані {registration.Status} заборонено.");
         }
 
         registration.Confirm();
-        LogStatusChanged(_logger, registrationId, nameof(RegistrationStatus.Confirmed), null);
+        _logStatusChanged(_logger, registrationId, nameof(RegistrationStatus.Confirmed), null);
     }
 
     /// <summary>
@@ -181,14 +181,14 @@ public sealed class RegistrationService
         Registration registration = GetRequiredRegistration(registrationId, "registration.cancellable");
         if (registration.Status != RegistrationStatus.New)
         {
-            LogOperationRejected(_logger, registrationId, "registration.cancellable", null);
+            _logOperationRejected(_logger, registrationId, "registration.cancellable", null);
             throw new DomainRuleException(
                 "registration.cancellable",
                 $"Скасування заявки #{registrationId} у стані {registration.Status} заборонено.");
         }
 
         registration.Cancel();
-        LogStatusChanged(_logger, registrationId, nameof(RegistrationStatus.Cancelled), null);
+        _logStatusChanged(_logger, registrationId, nameof(RegistrationStatus.Cancelled), null);
     }
 
     /// <summary>
@@ -200,14 +200,14 @@ public sealed class RegistrationService
         Registration registration = GetRequiredRegistration(registrationId, "registration.disqualifiable");
         if (registration.Status != RegistrationStatus.Confirmed)
         {
-            LogOperationRejected(_logger, registrationId, "registration.disqualifiable", null);
+            _logOperationRejected(_logger, registrationId, "registration.disqualifiable", null);
             throw new DomainRuleException(
                 "registration.disqualifiable",
                 $"Дискваліфікація заявки #{registrationId} у стані {registration.Status} заборонена.");
         }
 
         registration.Disqualify();
-        LogStatusChanged(_logger, registrationId, nameof(RegistrationStatus.Disqualified), null);
+        _logStatusChanged(_logger, registrationId, nameof(RegistrationStatus.Disqualified), null);
     }
 
     /// <summary>
@@ -222,7 +222,7 @@ public sealed class RegistrationService
         Registration registration = GetRequiredRegistration(registrationId, "registration.finishable");
         if (registration.Status != RegistrationStatus.Confirmed)
         {
-            LogOperationRejected(_logger, registrationId, "registration.finishable", null);
+            _logOperationRejected(_logger, registrationId, "registration.finishable", null);
             throw new DomainRuleException(
                 "registration.finishable",
                 $"Внесення результату заборонено для заявки #{registrationId} у стані {registration.Status}.");
@@ -230,7 +230,7 @@ public sealed class RegistrationService
 
         registration.Finish(result);
         _notifier.Notify(registration, TotalOf(registration));
-        LogResultRecorded(_logger, registrationId, result.FormatOfficialDuration(), null);
+        _logResultRecorded(_logger, registrationId, result.FormatOfficialDuration(), null);
     }
 
     private Registration GetRequiredRegistration(int registrationId, string ruleCode)
@@ -238,7 +238,7 @@ public sealed class RegistrationService
         Registration? registration = _repository.GetById(registrationId);
         if (registration is null)
         {
-            LogOperationRejected(_logger, registrationId, ruleCode, null);
+            _logOperationRejected(_logger, registrationId, ruleCode, null);
             throw new DomainRuleException(
                 "registration.exists",
                 $"Заявку з ідентифікатором {registrationId} не знайдено.");
