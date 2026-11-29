@@ -16,7 +16,7 @@ namespace SportEvents.App;
 public static class Program
 {
     private const string DefaultEventTitle = "Весняний кубок з бігу 2026";
-    private static readonly DateOnly DefaultEventDate = new(2026, 5, 16);
+    private static readonly DateOnly _defaultEventDate = new(2026, 5, 16);
 
     /// <summary>
     /// Запускає інтерактивне меню системи реєстрації та обліку результатів змагань.
@@ -161,7 +161,7 @@ public static class Program
             return;
         }
 
-        AgeCategory category = AgeCategoryCalculator.DetermineCategory(birthDate, DefaultEventDate);
+        AgeCategory category = AgeCategoryCalculator.DetermineCategory(birthDate, _defaultEventDate);
         int nextId = participants.Count == 0 ? 1 : participants.Keys.Max() + 1;
         Participant participant = new(nextId, name, email, birthDate);
         participants[nextId] = participant;
@@ -202,7 +202,7 @@ public static class Program
         }
 
         int nextRegId = repository.GetAll().Count == 0 ? 101 : repository.GetAll().Max(r => r.Id) + 1;
-        Registration registration = new(nextRegId, participantId, DefaultEventDate);
+        Registration registration = new(nextRegId, participantId, _defaultEventDate);
         registration.AddItem(new RegistrationItem(code, qty, price));
         decimal total = service.Place(registration);
         Console.WriteLine($"Заявку #{nextRegId} створено у стані New. До сплати: {total:F2} грн.");
@@ -261,7 +261,7 @@ public static class Program
             return;
         }
 
-        DateTimeOffset start = new(DefaultEventDate.Year, DefaultEventDate.Month, DefaultEventDate.Day, 9, 0, 0, TimeSpan.FromHours(3));
+        DateTimeOffset start = new(_defaultEventDate.Year, _defaultEventDate.Month, _defaultEventDate.Day, 9, 0, 0, TimeSpan.FromHours(3));
         RaceResult result = new(start, start.Add(rawTime), TimeSpan.FromSeconds(penaltySec));
         service.RecordResult(regId, result);
         Console.WriteLine($"Результат зафіксовано. Офіційний час: {result.FormatOfficialDuration()}.");
@@ -302,7 +302,7 @@ public static class Program
         IReadOnlyList<Registration> found = CompetitionProtocolService.SearchByStatusAndCategory(
             repository.GetAll(),
             participants,
-            DefaultEventDate,
+            _defaultEventDate,
             statusFilter,
             catFilter);
 
@@ -321,9 +321,9 @@ public static class Program
         IReadOnlyList<CompetitionProtocolEntry> protocol = CompetitionProtocolService.BuildProtocol(
             repository.GetAll(),
             participants,
-            DefaultEventDate);
+            _defaultEventDate);
 
-        string report = CompetitionProtocolService.FormatReport(DefaultEventTitle, DefaultEventDate, protocol);
+        string report = CompetitionProtocolService.FormatReport(DefaultEventTitle, _defaultEventDate, protocol);
         Console.WriteLine();
         Console.WriteLine(report);
     }

@@ -1,9 +1,9 @@
+using System.Globalization;
 using SportEvents.Core.Domain;
 using SportEvents.Core.Errors;
 using SportEvents.Core.Pricing;
 using SportEvents.Core.Services;
 using SportEvents.Tests.Doubles;
-using System.Globalization;
 using Xunit;
 
 namespace SportEvents.Tests;
@@ -13,7 +13,7 @@ namespace SportEvents.Tests;
 /// </summary>
 public sealed class CompetitionProtocolAndAgeTests
 {
-    private static readonly DateOnly FixedEventDate = new(2026, 5, 16);
+    private static readonly DateOnly _fixedEventDate = new(2026, 5, 16);
 
     /// <summary>
     /// Перевіряє визначення вікових категорій на всіх межах таблиці рішень.
@@ -36,7 +36,7 @@ public sealed class CompetitionProtocolAndAgeTests
         var birthDate = DateOnly.Parse(birthDateIso, CultureInfo.InvariantCulture);
 
         // Act
-        AgeCategory actual = AgeCategoryCalculator.DetermineCategory(birthDate, FixedEventDate);
+        AgeCategory actual = AgeCategoryCalculator.DetermineCategory(birthDate, _fixedEventDate);
 
         // Assert
         Assert.Equal(expectedCategory, actual);
@@ -56,7 +56,7 @@ public sealed class CompetitionProtocolAndAgeTests
 
         // Act
         DomainRuleException ex = Assert.Throws<DomainRuleException>(
-            () => AgeCategoryCalculator.DetermineCategory(birthDate, FixedEventDate));
+            () => AgeCategoryCalculator.DetermineCategory(birthDate, _fixedEventDate));
 
         // Assert
         Assert.Equal("participant.age.minimum", ex.Rule);
@@ -69,11 +69,11 @@ public sealed class CompetitionProtocolAndAgeTests
     public void CalculateAgeOnDate_FutureBirthDate_ThrowsDomainRuleException()
     {
         // Arrange
-        DateOnly futureBirthDate = FixedEventDate.AddDays(1);
+        DateOnly futureBirthDate = _fixedEventDate.AddDays(1);
 
         // Act
         DomainRuleException ex = Assert.Throws<DomainRuleException>(
-            () => AgeCategoryCalculator.CalculateAgeOnDate(futureBirthDate, FixedEventDate));
+            () => AgeCategoryCalculator.CalculateAgeOnDate(futureBirthDate, _fixedEventDate));
 
         // Assert
         Assert.Equal("participant.birthdate.future", ex.Rule);
@@ -88,7 +88,7 @@ public sealed class CompetitionProtocolAndAgeTests
         // Arrange
         InMemoryRegistrationRepositoryFake fakeRepo = new();
         RegistrationService service = new(fakeRepo, new RegularPricingPolicy(), new DummyNotifier());
-        Registration registration = new(1, 10, FixedEventDate);
+        Registration registration = new(1, 10, _fixedEventDate);
         registration.AddItem(new RegistrationItem("RUN-10K", 1, 300m));
         service.Place(registration);
         service.Confirm(1);
@@ -112,7 +112,7 @@ public sealed class CompetitionProtocolAndAgeTests
         // Arrange
         InMemoryRegistrationRepositoryFake fakeRepo = new();
         RegistrationService service = new(fakeRepo, new RegularPricingPolicy(), new DummyNotifier());
-        Registration registration = new(1, 10, FixedEventDate);
+        Registration registration = new(1, 10, _fixedEventDate);
         registration.AddItem(new RegistrationItem("RUN-10K", 1, 300m));
         service.Place(registration);
         DateTimeOffset start = new(2026, 5, 16, 9, 0, 0, TimeSpan.FromHours(3));
@@ -137,15 +137,15 @@ public sealed class CompetitionProtocolAndAgeTests
         {
             [1] = new Participant(1, "Спортсмен #001", "a1@example.test", new DateOnly(1995, 4, 10)),
         };
-        Registration newReg = new(101, 1, FixedEventDate);
+        Registration newReg = new(101, 1, _fixedEventDate);
         newReg.AddItem(new RegistrationItem("RUN-10K", 1, 300m));
 
         // Act
         IReadOnlyList<CompetitionProtocolEntry> entries = CompetitionProtocolService.BuildProtocol(
             [newReg],
             participants,
-            FixedEventDate);
-        string report = CompetitionProtocolService.FormatReport("Тестовий забіг", FixedEventDate, entries);
+            _fixedEventDate);
+        string report = CompetitionProtocolService.FormatReport("Тестovий забіг", _fixedEventDate, entries);
 
         // Assert
         Assert.Empty(entries);
@@ -169,7 +169,7 @@ public sealed class CompetitionProtocolAndAgeTests
         IReadOnlyList<CompetitionProtocolEntry> entries = CompetitionProtocolService.BuildProtocol(
             [reg],
             participants,
-            FixedEventDate);
+            _fixedEventDate);
 
         // Assert
         CompetitionProtocolEntry entry = Assert.Single(entries);
@@ -195,7 +195,7 @@ public sealed class CompetitionProtocolAndAgeTests
         Registration r1 = CreateFinishedRegistration(101, 1, TimeSpan.FromMinutes(40), TimeSpan.Zero);
         Registration r2 = CreateFinishedRegistration(102, 2, TimeSpan.FromMinutes(39), TimeSpan.FromSeconds(60));
         Registration r3 = CreateFinishedRegistration(103, 3, TimeSpan.FromMinutes(42), TimeSpan.Zero);
-        Registration r4 = new(104, 4, FixedEventDate);
+        Registration r4 = new(104, 4, _fixedEventDate);
         r4.AddItem(new RegistrationItem("RUN-10K", 1, 300m));
         r4.Confirm();
         r4.Disqualify();
@@ -204,8 +204,8 @@ public sealed class CompetitionProtocolAndAgeTests
         IReadOnlyList<CompetitionProtocolEntry> entries = CompetitionProtocolService.BuildProtocol(
             [r3, r4, r1, r2],
             participants,
-            FixedEventDate);
-        string report = CompetitionProtocolService.FormatReport("Кубок", FixedEventDate, entries);
+            _fixedEventDate);
+        string report = CompetitionProtocolService.FormatReport("Кубок", _fixedEventDate, entries);
 
         // Assert
         Assert.Equal(4, entries.Count);
@@ -235,7 +235,7 @@ public sealed class CompetitionProtocolAndAgeTests
         IReadOnlyList<Registration> found = CompetitionProtocolService.SearchByStatusAndCategory(
             [r1, r2],
             participants,
-            FixedEventDate,
+            _fixedEventDate,
             RegistrationStatus.Finished,
             AgeCategory.Junior);
 
@@ -250,7 +250,7 @@ public sealed class CompetitionProtocolAndAgeTests
         TimeSpan rawDuration,
         TimeSpan penalty)
     {
-        Registration registration = new(regId, participantId, FixedEventDate);
+        Registration registration = new(regId, participantId, _fixedEventDate);
         registration.AddItem(new RegistrationItem("RUN-10K", 1, 300m));
         registration.Confirm();
         DateTimeOffset start = new(2026, 5, 16, 9, 0, 0, TimeSpan.FromHours(3));

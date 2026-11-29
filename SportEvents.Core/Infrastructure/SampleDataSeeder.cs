@@ -20,7 +20,7 @@ public static class SampleDataSeeder
     private const decimal StandardRaceFee = 350.00m;
     private const decimal HalfMarathonFee = 550.00m;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly JsonSerializerOptions _jsonOptions = new()
     {
         WriteIndented = true,
     };
@@ -75,7 +75,7 @@ public static class SampleDataSeeder
             .Select(p => new ParticipantDto(p.Id, p.Name, p.Email, p.BirthDate, p.IsLicensed))
             .ToList();
 
-        string json = JsonSerializer.Serialize(dtos, JsonOptions);
+        string json = JsonSerializer.Serialize(dtos, _jsonOptions);
         File.WriteAllText(participantsPath, json);
     }
 
@@ -84,7 +84,7 @@ public static class SampleDataSeeder
         if (File.Exists(filePath))
         {
             string existingJson = File.ReadAllText(filePath);
-            List<ParticipantDto>? loaded = JsonSerializer.Deserialize<List<ParticipantDto>>(existingJson, JsonOptions);
+            List<ParticipantDto>? loaded = JsonSerializer.Deserialize<List<ParticipantDto>>(existingJson, _jsonOptions);
             if (loaded is { Count: > 0 })
             {
                 return loaded;
@@ -108,7 +108,7 @@ public static class SampleDataSeeder
                 IsLicensed: i % 3 == 0));
         }
 
-        File.WriteAllText(filePath, JsonSerializer.Serialize(generated, JsonOptions));
+        File.WriteAllText(filePath, JsonSerializer.Serialize(generated, _jsonOptions));
         return generated;
     }
 
